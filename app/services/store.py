@@ -1,5 +1,5 @@
 """
-store.py — Data layer (Document Store) của Phân hệ 3.
+app/services/store.py — Data layer (Document Store) của Phân hệ 3.
 
 Nguồn dữ liệu theo thứ tự ưu tiên:
   1. MongoDB `legal_rag.parent_chunks`  (hệ 1 sẽ ghi vào đây)
@@ -8,18 +8,17 @@ Nguồn dữ liệu theo thứ tự ưu tiên:
 Khi hệ 1 hoàn thành: hệ 1 ghi parent chunks vào collection trên, đúng schema
 `parser.PARENT_SCHEMA` — Phân hệ 3 không cần sửa gì.
 
-Cấu hình qua .env:
+Cấu hình qua .env (xem app/core/config.py):
   MONGO_URI   (mặc định: mongodb://localhost:27017)
   MONGO_DB    (mặc định: legal_rag)
 """
-import os
+from app.core import config
+from app.ingest import parser as legal_parser
 
-import parser as legal_parser
-
-MONGO_URI = os.environ.get("MONGO_URI", "mongodb://localhost:27017")
-MONGO_DB = os.environ.get("MONGO_DB", "legal_rag")
-COLLECTION = "parent_chunks"
-MONGO_TIMEOUT_MS = 2000
+MONGO_URI = config.MONGO_URI
+MONGO_DB = config.MONGO_DB
+COLLECTION = config.MONGO_COLLECTION
+MONGO_TIMEOUT_MS = config.MONGO_TIMEOUT_MS
 
 # Các trường tóm tắt (không kèm noi_dung) cho danh mục văn bản
 _SUMMARY_FIELDS = (

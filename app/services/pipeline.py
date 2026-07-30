@@ -1,8 +1,8 @@
 """
-mock_pipeline.py — Giả lập Phân hệ 2 (Retrieval + LLM).
+app/services/pipeline.py — Giả lập Phân hệ 2 (Retrieval + LLM).
 
 HỢP ĐỒNG TÍCH HỢP: khi hệ 2 hoàn thành, chỉ thay thân 2 hàm dưới đây,
-KHÔNG sửa main.py, store.py, static/index.html.
+KHÔNG sửa app/main.py, app/api/routes.py, static/index.html.
 
   - retrieve(question)              -> hybrid search + rerank thật
   - stream_answer(question, cites)  -> Ollama Qwen3 streaming
@@ -10,10 +10,10 @@ KHÔNG sửa main.py, store.py, static/index.html.
 Dữ liệu Điều luật lấy từ store (đã parse từ raw_documents.json hoặc MongoDB).
 """
 import asyncio
-import os
 import re
 
-import parser as legal_parser
+from app.core import config
+from app.ingest import parser as legal_parser
 
 # ------------------------------------------------------------ Nguồn dữ liệu
 
@@ -34,12 +34,17 @@ def _tag_of(chunk: dict) -> str:
 
 # ------------------------------------------------------------ Retrieval (hệ 2)
 
-def retrieve(question: str, top_k: int = 2, uu_tien_con_hieu_luc: bool = True) -> list[dict]:
+def retrieve(question: str, top_k: int | None = None,
+             uu_tien_con_hieu_luc: bool | None = None) -> list[dict]:
     """Giả lập hybrid retrieval bằng chấm điểm keyword.
 
     Trả về đúng schema citation mà hệ 2 sẽ trả:
         [{"tag", "parent_id", "score"}, ...]
     """
+    top_k = config.TOP_K if top_k is None else top_k
+    if uu_tien_con_hieu_luc is None:
+        uu_tien_con_hieu_luc = config.UU_TIEN_CON_HIEU_LUC
+
     q_tokens = set(_tokenize(question))
     scored = []
 
@@ -77,9 +82,9 @@ def retrieve(question: str, top_k: int = 2, uu_tien_con_hieu_luc: bool = True) -
 
 # ------------------------------------------------------------ LLM
 
-LLM_API_KEY = os.environ.get("LLM_API_KEY", "")
-LLM_BASE_URL = os.environ.get("LLM_BASE_URL", "https://api.groq.com/openai/v1")
-LLM_MODEL = os.environ.get("LLM_MODEL", "llama-3.3-70b-versatile")
+LLM_API_KEY = config.LLM_API_KEY
+LLM_BASE_URL = config.LLM_BASE_URL
+LLM_MODEL = config.LLM_MODEL
 
 _SYSTEM_PROMPT = (
     "Bạn là trợ lý pháp luật Việt Nam. CHỈ trả lời dựa trên các điều luật "
@@ -138,7 +143,13 @@ async def _stream_llm_api(question: str, citations: list[dict]):
     """LLM thật qua API chuẩn OpenAI (OpenAI, Groq, OpenRouter, DeepSeek...)."""
     from openai import AsyncOpenAI
 
-    client = AsyncOpenAI(api_key=LLM_API_KEY, base_url=LLM_BASE_URL)
+    # timeout bắt buộc: không có thì API treo sẽ làm đứng luôn request của người dùng
+    client = AsyncOpenAI(
+        api_key=LLM_API_KEY,
+        base_url=LLM_BASE_URL,
+        timeout=config.LLM_TIMEOUT,
+        max_retries=1,
+    )
     context = _build_context(citations) or "(không tìm thấy điều luật liên quan)"
     stream = await client.chat.completions.create(
         model=LLM_MODEL,
@@ -161,7 +172,8 @@ async def _stream_mock(question: str, citations: list[dict]):
     for token in re.split(r"(\s+)", answer):
         if token:
             yield token
-            await asyncio.sleep(0.02)
+            if config.MOCK_TOKEN_DELAY:
+                await asyncio.sleep(config.MOCK_TOKEN_DELAY)
 
 
 async def stream_answer(question: str, citations: list[dict]):

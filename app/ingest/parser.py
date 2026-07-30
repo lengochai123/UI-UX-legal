@@ -1,5 +1,5 @@
 """
-parser.py — Hierarchical Parser: dữ liệu crawl thô -> Parent Chunks (cấp Điều).
+app/ingest/parser.py — Hierarchical Parser: dữ liệu crawl thô -> Parent Chunks (cấp Điều).
 
 Đầu vào: bản ghi crawl từ vbpl.vn (xem raw_documents.json)
     doc_name, scope, source_url, api_url, title, legal_type, legal_area,
@@ -10,14 +10,15 @@ parser.py — Hierarchical Parser: dữ liệu crawl thô -> Parent Chunks (cấ
 
 Đầu ra: Parent Chunk cấp Điều (xem PARENT_SCHEMA cuối file).
 
-Chạy `python parser.py` để xem kết quả parse + báo cáo kiểm tra.
+Chạy `python -m app.ingest.parser` để xem kết quả parse + báo cáo kiểm tra.
 """
 import json
 import re
 import unicodedata
-from pathlib import Path
 
-RAW_PATH = Path(__file__).parent / "raw_documents.json"
+from app.core import config
+
+RAW_PATH = config.RAW_DOCS_PATH
 
 # ============================================================ Regex
 
@@ -451,10 +452,16 @@ def validate(chunks: list[dict]) -> dict:
         nums = [int(re.match(r"\d+", c["dieu_so"].split()[1]).group()) for c in items]
         if nums != sorted(nums):
             canh_bao.append(f"{doc_id}: số Điều không tăng dần {nums}")
+
+        # Văn bản cũ (trước ~1990) không đặt tiêu đề cho Điều -> KHÔNG phải lỗi.
+        # Chỉ cảnh báo khi trong cùng văn bản có Điều khác lại CÓ tiêu đề
+        # (thiếu không đồng nhất = dấu hiệu parse sai).
+        co_tieu_de = any(c["tieu_de"] for c in items)
+
         for c in items:
             if len(c["noi_dung"]) < 20:
                 canh_bao.append(f'{c["parent_id"]}: nội dung quá ngắn ({len(c["noi_dung"])} ký tự)')
-            if not c["tieu_de"]:
+            if co_tieu_de and not c["tieu_de"]:
                 canh_bao.append(f'{c["parent_id"]}: thiếu tiêu đề')
             if c["ngay_hieu_luc"] and c["ngay_ban_hanh"] and c["ngay_hieu_luc"] < c["ngay_ban_hanh"]:
                 canh_bao.append(f'{c["parent_id"]}: ngày hiệu lực < ngày ban hành')
@@ -463,6 +470,7 @@ def validate(chunks: list[dict]) -> dict:
         "so_van_ban": len(by_doc),
         "so_dieu": len(chunks),
         "so_dieu_het_hieu_luc": sum(1 for c in chunks if c["status"] != "con_hieu_luc"),
+        "so_dieu_khong_tieu_de": sum(1 for c in chunks if not c["tieu_de"]),
         "canh_bao": canh_bao,
     }
 

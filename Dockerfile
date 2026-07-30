@@ -5,8 +5,11 @@ WORKDIR /app
 COPY requirements.txt .
 RUN pip install --no-cache-dir -r requirements.txt
 
-COPY . .
+COPY app/ ./app/
+COPY data/ ./data/
+COPY static/ ./static/
 
-# HF Spaces yêu cầu app lắng nghe port 7860
+# HF Spaces dùng 7860; Render/Railway truyền PORT qua biến môi trường
+ENV PORT=7860
 EXPOSE 7860
-CMD ["uvicorn", "main:app", "--host", "0.0.0.0", "--port", "7860"]
+CMD ["sh", "-c", "uvicorn app.main:app --host 0.0.0.0 --port ${PORT}"]
