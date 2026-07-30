@@ -1,0 +1,560 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Trợ lý Pháp luật — Legal RAG</title>
+<style>
+  :root {
+    --bg: #f4f6f9;
+    --panel: #ffffff;
+    --border: #dfe4ec;
+    --primary: #1a4d8f;
+    --primary-light: #e8f0fb;
+    --text: #1f2937;
+    --muted: #6b7280;
+    --accent: #b45309;
+    --user-bubble: #1a4d8f;
+    --radius: 10px;
+  }
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  body {
+    font-family: "Segoe UI", system-ui, -apple-system, sans-serif;
+    background: var(--bg); color: var(--text);
+    height: 100dvh; display: flex; flex-direction: column; overflow: hidden;
+  }
+
+  /* ===== Header ===== */
+  header {
+    background: var(--primary); color: #fff;
+    padding: 10px 16px; display: flex; align-items: center; gap: 10px;
+    flex-shrink: 0; flex-wrap: wrap;
+  }
+  header h1 { font-size: 16px; font-weight: 600; }
+  header .badge {
+    font-size: 11px; background: rgba(255,255,255,.18);
+    padding: 3px 10px; border-radius: 20px;
+  }
+  #clear-chat {
+    font-size: 12px; background: rgba(255,255,255,.15); color: #fff;
+    border: 1px solid rgba(255,255,255,.35); padding: 4px 10px;
+    border-radius: 20px; cursor: pointer;
+  }
+  #clear-chat:hover { background: rgba(255,255,255,.3); }
+  #status-dot {
+    width: 9px; height: 9px; border-radius: 50%;
+    background: #f87171; margin-left: auto; flex-shrink: 0;
+  }
+  #status-dot.ok { background: #4ade80; }
+  #status-text { font-size: 12px; opacity: .85; white-space: nowrap; }
+
+  /* ===== Tab bar (mobile) ===== */
+  #tabbar { display: none; flex-shrink: 0; background: var(--panel); border-bottom: 1px solid var(--border); }
+  #tabbar button {
+    flex: 1; padding: 10px; font-size: 13px; font-weight: 600;
+    background: none; border: none; border-bottom: 3px solid transparent;
+    color: var(--muted); cursor: pointer;
+  }
+  #tabbar button.active { color: var(--primary); border-bottom-color: var(--primary); }
+
+  /* ===== Split screen ===== */
+  main { flex: 1; display: flex; min-height: 0; }
+  #left, #right { flex: 1; display: flex; flex-direction: column; min-width: 0; }
+  #left { border-right: 1px solid var(--border); background: var(--panel); }
+  #right { background: #fbfcfe; }
+
+  .panel-title {
+    padding: 10px 16px; font-size: 12px; font-weight: 700;
+    text-transform: uppercase; letter-spacing: .06em; color: var(--muted);
+    border-bottom: 1px solid var(--border); background: var(--panel);
+    display: flex; align-items: center; gap: 8px; flex-shrink: 0;
+  }
+
+  /* ===== Chat ===== */
+  #messages { flex: 1; overflow-y: auto; padding: 18px; display: flex; flex-direction: column; gap: 14px; }
+  .msg {
+    position: relative; max-width: 88%; padding: 10px 14px;
+    border-radius: var(--radius); font-size: 14px; line-height: 1.65;
+    white-space: pre-wrap; word-wrap: break-word;
+  }
+  .msg.user { align-self: flex-end; background: var(--user-bubble); color: #fff; border-bottom-right-radius: 3px; }
+  .msg.bot  { align-self: flex-start; background: var(--primary-light); border-bottom-left-radius: 3px; }
+  .msg.error { align-self: flex-start; background: #fef2f2; color: #b91c1c; border: 1px solid #fecaca; }
+
+  .copy-btn {
+    position: absolute; top: 6px; right: -34px;
+    width: 28px; height: 28px; border-radius: 6px;
+    background: #fff; border: 1px solid var(--border); cursor: pointer;
+    font-size: 13px; line-height: 1; opacity: 0; transition: opacity .15s;
+  }
+  .msg.bot:hover .copy-btn { opacity: 1; }
+  .copy-btn:focus-visible { opacity: 1; outline: 2px solid var(--primary); }
+
+  .cursor { display: inline-block; width: 7px; height: 15px; background: var(--primary); vertical-align: text-bottom; animation: blink .8s infinite; }
+  @keyframes blink { 50% { opacity: 0; } }
+
+  .citations { align-self: flex-start; display: flex; flex-wrap: wrap; gap: 8px; max-width: 88%; }
+  .citations .label { width: 100%; font-size: 11px; color: var(--muted); font-weight: 600; }
+  .tag {
+    background: #fff; border: 1px solid var(--primary); color: var(--primary);
+    font-size: 12.5px; padding: 5px 12px; border-radius: 20px; cursor: pointer;
+    transition: all .15s; font-weight: 600;
+  }
+  .tag:hover, .tag:focus-visible { background: var(--primary); color: #fff; }
+  .tag.active { background: var(--primary); color: #fff; }
+  .tag .score { font-weight: 400; opacity: .7; font-size: 11px; }
+
+  .suggestions { display: flex; flex-wrap: wrap; gap: 8px; padding: 0 18px 10px; flex-shrink: 0; }
+  .suggestion {
+    font-size: 12.5px; background: #fff; border: 1px dashed var(--border);
+    color: var(--muted); padding: 6px 12px; border-radius: 20px; cursor: pointer;
+  }
+  .suggestion:hover, .suggestion:focus-visible { border-color: var(--primary); color: var(--primary); }
+
+  #input-bar { display: flex; gap: 10px; padding: 12px 16px; border-top: 1px solid var(--border); background: var(--panel); flex-shrink: 0; }
+  #question {
+    flex: 1; padding: 11px 14px; border: 1px solid var(--border); border-radius: var(--radius);
+    font-size: 14px; outline: none; font-family: inherit; min-width: 0;
+  }
+  #question:focus { border-color: var(--primary); }
+  #send {
+    padding: 0 20px; background: var(--primary); color: #fff; border: none;
+    border-radius: var(--radius); font-size: 14px; font-weight: 600; cursor: pointer;
+    white-space: nowrap;
+  }
+  #send.stop { background: #b91c1c; }
+  #send:focus-visible { outline: 2px solid var(--accent); }
+
+  /* ===== Document viewer ===== */
+  #doc-select {
+    margin-left: auto; font-size: 12px; padding: 4px 8px;
+    border: 1px solid var(--border); border-radius: 6px; color: var(--text);
+    max-width: 55%; background: #fff;
+  }
+  #doc-view { flex: 1; overflow-y: auto; padding: 22px 26px; scroll-behavior: smooth; }
+  .doc-placeholder { color: var(--muted); font-size: 14px; text-align: center; margin-top: 80px; line-height: 1.8; }
+  .doc-placeholder .icon { font-size: 40px; display: block; margin-bottom: 12px; }
+
+  .doc-law { font-size: 13px; font-weight: 700; color: var(--accent); text-transform: uppercase; letter-spacing: .04em; }
+  .badge-status {
+    display: inline-block; font-size: 10.5px; font-weight: 700; padding: 2px 8px;
+    border-radius: 20px; text-transform: none; letter-spacing: 0; margin-left: 6px;
+    vertical-align: middle;
+  }
+  .badge-status.ok { background: #dcfce7; color: #15803d; }
+  .badge-status.expired { background: #fee2e2; color: #b91c1c; }
+  .doc-warning {
+    background: #fef2f2; border: 1px solid #fecaca; color: #b91c1c;
+    font-size: 13px; border-radius: 6px; padding: 8px 12px; margin-top: 10px; line-height: 1.6;
+  }
+  .doc-link { color: var(--primary); text-decoration: none; font-weight: 600; }
+  .doc-link:hover { text-decoration: underline; }
+  .doc-article { font-size: 21px; font-weight: 700; color: var(--primary); margin: 6px 0 2px; }
+  .doc-meta { font-size: 12.5px; color: var(--muted); margin-bottom: 4px; }
+  .doc-hint { font-size: 12px; color: var(--muted); background: #fffbeb; border: 1px solid #fde68a; border-radius: 6px; padding: 6px 10px; margin-top: 8px; }
+  .doc-divider { border: none; border-top: 2px solid var(--primary-light); margin: 14px 0; }
+  .doc-text { font-size: 14.5px; line-height: 1.9; white-space: pre-wrap; }
+  .doc-text mark { background: #fde68a; padding: 1px 2px; border-radius: 3px; }
+
+  /* ===== Mobile ===== */
+  @media (max-width: 900px) {
+    #tabbar { display: flex; }
+    #left, #right { display: none; }
+    main.show-left #left { display: flex; border-right: none; }
+    main.show-right #right { display: flex; }
+    .msg { max-width: 94%; }
+    .copy-btn { right: 6px; top: -32px; opacity: 1; }
+    #doc-view { padding: 16px; }
+    header h1 { font-size: 14px; }
+    #status-text { display: none; }
+  }
+</style>
+</head>
+<body>
+
+<header>
+  <h1>⚖️ Trợ lý Pháp luật Việt Nam</h1>
+  <span class="badge">Demo Phân hệ 3</span>
+  <button id="clear-chat" aria-label="Xóa toàn bộ hội thoại">🗑 Xóa hội thoại</button>
+  <div id="status-dot" role="status" aria-label="Trạng thái kết nối"></div>
+  <span id="status-text">đang kiểm tra...</span>
+</header>
+
+<div id="tabbar" role="tablist">
+  <button id="tab-left" role="tab" aria-selected="true" class="active">💬 Hỏi đáp</button>
+  <button id="tab-right" role="tab" aria-selected="false">📜 Văn bản luật</button>
+</div>
+
+<main class="show-left" id="main">
+  <!-- MÀN HÌNH TRÁI: Chat -->
+  <section id="left" aria-label="Khung hỏi đáp">
+    <div class="panel-title">💬 Hỏi đáp pháp luật</div>
+    <div id="messages" role="log" aria-live="polite" aria-label="Nội dung hội thoại"></div>
+    <div class="suggestions" id="suggestions" aria-label="Câu hỏi gợi ý"></div>
+    <div id="input-bar">
+      <input id="question" type="text" placeholder="Nhập câu hỏi pháp luật..."
+             autocomplete="off" aria-label="Ô nhập câu hỏi">
+      <button id="send" aria-label="Gửi câu hỏi">Gửi</button>
+    </div>
+  </section>
+
+  <!-- MÀN HÌNH PHẢI: Toàn văn văn bản luật -->
+  <section id="right" aria-label="Khung văn bản luật gốc">
+    <div class="panel-title">
+      📜 Văn bản luật gốc
+      <select id="doc-select" aria-label="Duyệt danh mục văn bản">
+        <option value="">— Duyệt danh mục văn bản —</option>
+      </select>
+    </div>
+    <div id="doc-view">
+      <div class="doc-placeholder">
+        <span class="icon">📖</span>
+        Nhấn vào <b>nguồn trích dẫn</b> trong câu trả lời<br>
+        hoặc chọn văn bản từ danh mục để xem toàn văn tại đây.
+      </div>
+    </div>
+  </section>
+</main>
+
+<script>
+const $ = (id) => document.getElementById(id);
+const messagesEl = $("messages"), questionEl = $("question"), sendBtn = $("send");
+const mainEl = $("main");
+const STORAGE_KEY = "legal_rag_chat_v1";
+
+const SUGGESTIONS = [
+  "Tôi muốn nghỉ việc thì phải báo trước bao nhiêu ngày?",
+  "Lãi suất cho vay tối đa là bao nhiêu?",
+  "Ly hôn thì chia tài sản thế nào?",
+  "Nhà nước thu hồi đất trong trường hợp nào?",
+];
+
+let streaming = false;
+let aborter = null;
+let lastQuestion = "";           // dùng để highlight từ khóa ở màn phải
+let history = [];                // [{role, text, citations}]
+
+/* ================= Helpers ================= */
+function escapeHtml(s) {
+  return String(s).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
+}
+function renderMarkdownLite(s) {
+  return escapeHtml(s).replace(/\*\*(.+?)\*\*/g, "<b>$1</b>").replace(/\*(.+?)\*/g, "<i>$1</i>");
+}
+function scrollBottom() { messagesEl.scrollTop = messagesEl.scrollHeight; }
+function isMobile() { return window.matchMedia("(max-width: 900px)").matches; }
+
+/* ================= Mobile tabs ================= */
+function switchTab(side) {
+  mainEl.className = "show-" + side;
+  $("tab-left").classList.toggle("active", side === "left");
+  $("tab-right").classList.toggle("active", side === "right");
+  $("tab-left").setAttribute("aria-selected", side === "left");
+  $("tab-right").setAttribute("aria-selected", side === "right");
+}
+$("tab-left").addEventListener("click", () => switchTab("left"));
+$("tab-right").addEventListener("click", () => switchTab("right"));
+
+/* ================= Lịch sử (localStorage) ================= */
+function saveHistory() {
+  try { localStorage.setItem(STORAGE_KEY, JSON.stringify(history.slice(-50))); } catch {}
+}
+function loadHistory() {
+  try { return JSON.parse(localStorage.getItem(STORAGE_KEY)) || []; } catch { return []; }
+}
+$("clear-chat").addEventListener("click", () => {
+  if (!confirm("Xóa toàn bộ hội thoại?")) return;
+  history = [];
+  saveHistory();
+  messagesEl.innerHTML = "";
+  addWelcome();
+  renderSuggestions();
+});
+
+/* ================= Render tin nhắn ================= */
+function addMessage(cls, html) {
+  const div = document.createElement("div");
+  div.className = "msg " + cls;
+  div.innerHTML = html;
+  messagesEl.appendChild(div);
+  scrollBottom();
+  return div;
+}
+
+function addCopyButton(msgEl, rawText) {
+  const btn = document.createElement("button");
+  btn.className = "copy-btn";
+  btn.title = "Sao chép câu trả lời";
+  btn.setAttribute("aria-label", "Sao chép câu trả lời");
+  btn.textContent = "📋";
+  btn.addEventListener("click", async () => {
+    try {
+      await navigator.clipboard.writeText(rawText);
+      btn.textContent = "✅";
+    } catch {
+      // Fallback cho trình duyệt cũ / http
+      const ta = document.createElement("textarea");
+      ta.value = rawText; document.body.appendChild(ta);
+      ta.select(); document.execCommand("copy"); ta.remove();
+      btn.textContent = "✅";
+    }
+    setTimeout(() => (btn.textContent = "📋"), 1500);
+  });
+  msgEl.appendChild(btn);
+}
+
+function renderCitations(citations, question) {
+  if (!citations || !citations.length) return;
+  const wrap = document.createElement("div");
+  wrap.className = "citations";
+  wrap.innerHTML = '<span class="label">📌 Nguồn trích dẫn (nhấn để xem toàn văn):</span>';
+  for (const c of citations) {
+    const btn = document.createElement("button");
+    btn.className = "tag";
+    btn.innerHTML = `${escapeHtml(c.tag)} <span class="score">· ${c.score}</span>`;
+    btn.addEventListener("click", () => {
+      document.querySelectorAll(".tag.active").forEach(t => t.classList.remove("active"));
+      btn.classList.add("active");
+      showDocument(c.parent_id, question);
+      if (isMobile()) switchTab("right");
+    });
+    wrap.appendChild(btn);
+  }
+  messagesEl.appendChild(wrap);
+  scrollBottom();
+}
+
+function addWelcome() {
+  addMessage("bot", "Xin chào! Tôi là <b>trợ lý tra cứu pháp luật</b> (demo Phân hệ 3).<br>Hãy đặt câu hỏi hoặc chọn một gợi ý bên dưới. 👇");
+}
+
+function restoreHistory() {
+  history = loadHistory();
+  if (!history.length) { addWelcome(); return; }
+  for (const m of history) {
+    if (m.role === "user") {
+      addMessage("user", escapeHtml(m.text));
+      lastQuestion = m.text;
+    } else if (m.role === "bot") {
+      const el = addMessage("bot", renderMarkdownLite(m.text));
+      addCopyButton(el, m.text);
+      renderCitations(m.citations, m.question || lastQuestion);
+    }
+  }
+}
+
+/* ================= Health + danh mục ================= */
+async function checkHealth() {
+  try {
+    const j = await (await fetch("/health")).json();
+    $("status-dot").classList.add("ok");
+    $("status-text").textContent = "sẵn sàng · store: " + j.store_backend;
+  } catch {
+    $("status-dot").classList.remove("ok");
+    $("status-text").textContent = "mất kết nối backend";
+  }
+}
+
+async function loadDocList() {
+  try {
+    const docs = await (await fetch("/documents")).json();
+    // Nhóm theo văn bản cho dễ duyệt
+    const groups = {};
+    for (const d of docs) {
+      (groups[d.ten_van_ban] = groups[d.ten_van_ban] || []).push(d);
+    }
+    for (const [ten, items] of Object.entries(groups)) {
+      const og = document.createElement("optgroup");
+      const hetHieuLuc = items[0].status !== "con_hieu_luc";
+      og.label = ten + (hetHieuLuc ? " (hết hiệu lực)" : "");
+      for (const d of items) {
+        const opt = document.createElement("option");
+        opt.value = d.parent_id;
+        opt.textContent = `${d.dieu_so}. ${d.tieu_de}`;
+        og.appendChild(opt);
+      }
+      $("doc-select").appendChild(og);
+    }
+  } catch {}
+}
+$("doc-select").addEventListener("change", (e) => {
+  if (e.target.value) showDocument(e.target.value, "");
+});
+
+/* ================= Màn phải: toàn văn + highlight ================= */
+function highlightKeywords(escapedText, question) {
+  if (!question) return escapedText;
+  const tokens = [...new Set(
+    question.toLowerCase().match(/[\p{L}\p{N}]+/gu) || []
+  )].filter(t => t.length >= 3);
+  if (!tokens.length) return escapedText;
+  const pattern = tokens
+    .map(t => t.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"))
+    .join("|");
+  try {
+    return escapedText.replace(new RegExp(`(${pattern})`, "giu"), "<mark>$1</mark>");
+  } catch { return escapedText; }
+}
+
+async function showDocument(parentId, question) {
+  const view = $("doc-view");
+  view.innerHTML = '<div class="doc-placeholder">Đang tải văn bản...</div>';
+  try {
+    const r = await fetch("/document?parent_id=" + encodeURIComponent(parentId));
+    if (!r.ok) throw new Error("HTTP " + r.status);
+    const d = await r.json();
+    const bodyHtml = highlightKeywords(escapeHtml(d.noi_dung), question);
+    const hasMark = bodyHtml.includes("<mark>");
+    const conHieuLuc = d.status === "con_hieu_luc";
+    const badge = conHieuLuc
+      ? '<span class="badge-status ok">✓ Còn hiệu lực</span>'
+      : '<span class="badge-status expired">✕ Hết hiệu lực</span>';
+    const canhBao = conHieuLuc ? "" : `
+      <div class="doc-warning">⚠️ <b>Văn bản này đã hết hiệu lực</b>${
+        d.van_ban_thay_the ? ` — được thay thế bởi văn bản số <b>${escapeHtml(d.van_ban_thay_the)}</b>` : ""
+      }. Không nên áp dụng cho tình huống hiện tại.</div>`;
+
+    view.innerHTML = `
+      <div class="doc-law">${escapeHtml(d.ten_van_ban)} — Số ${escapeHtml(d.so_hieu_van_ban)} ${badge}</div>
+      <div class="doc-article">${escapeHtml(d.dieu_so)}. ${escapeHtml(d.tieu_de)}</div>
+      <div class="doc-meta">
+        ${d.chuong ? escapeHtml(d.chuong) + " &nbsp;·&nbsp; " : ""}${escapeHtml(d.loai_van_ban || "")}
+        &nbsp;·&nbsp; ${escapeHtml(d.co_quan_ban_hanh || "")}
+        ${d.linh_vuc && d.linh_vuc !== "Chưa phân loại" ? " &nbsp;·&nbsp; " + escapeHtml(d.linh_vuc) : ""}
+      </div>
+      <div class="doc-meta">
+        Ban hành: ${escapeHtml(d.ngay_ban_hanh || "—")} &nbsp;·&nbsp;
+        Hiệu lực: ${escapeHtml(d.ngay_hieu_luc || "—")}
+        ${d.so_khoan ? " &nbsp;·&nbsp; " + d.so_khoan + " khoản" : ""}
+        ${d.web_url ? ` &nbsp;·&nbsp; <a class="doc-link" href="${escapeHtml(d.web_url)}" target="_blank" rel="noopener">Xem nguồn ↗</a>` : ""}
+      </div>
+      ${canhBao}
+      ${hasMark ? '<div class="doc-hint">💡 Các từ khóa trong câu hỏi của bạn được tô sáng bên dưới.</div>' : ""}
+      <hr class="doc-divider">
+      <div class="doc-text">${bodyHtml}</div>`;
+    $("doc-select").value = parentId;
+    const firstMark = view.querySelector("mark");
+    if (firstMark) firstMark.scrollIntoView({ block: "center" });
+    else view.scrollTop = 0;
+  } catch (err) {
+    view.innerHTML = `<div class="doc-placeholder">⚠️ Không tải được văn bản (${escapeHtml(String(err.message || err))})</div>`;
+  }
+}
+
+/* ================= Gửi câu hỏi + SSE ================= */
+function setStreamingUI(on) {
+  streaming = on;
+  sendBtn.textContent = on ? "⏹ Dừng" : "Gửi";
+  sendBtn.classList.toggle("stop", on);
+  sendBtn.setAttribute("aria-label", on ? "Dừng sinh câu trả lời" : "Gửi câu hỏi");
+  questionEl.disabled = on;
+}
+
+async function ask(question) {
+  question = (question || "").trim();
+  if (!question) return;
+  if (streaming) return;
+
+  lastQuestion = question;
+  setStreamingUI(true);
+  questionEl.value = "";
+  $("suggestions").innerHTML = "";
+
+  addMessage("user", escapeHtml(question));
+  history.push({ role: "user", text: question });
+
+  const botEl = addMessage("bot", '<span class="cursor"></span>');
+  let text = "";
+  let citations = [];
+  aborter = new AbortController();
+
+  try {
+    const resp = await fetch("/ask", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ question }),
+      signal: aborter.signal,
+    });
+    if (!resp.ok) throw new Error("HTTP " + resp.status);
+
+    const reader = resp.body.getReader();
+    const decoder = new TextDecoder();
+    let buffer = "";
+
+    while (true) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      buffer += decoder.decode(value, { stream: true });
+      const events = buffer.split("\n\n");
+      buffer = events.pop();
+      for (const raw of events) {
+        const line = raw.trim();
+        if (!line.startsWith("data: ")) continue;
+        const ev = JSON.parse(line.slice(6));
+        if (ev.type === "token") {
+          text += ev.content;
+          botEl.innerHTML = renderMarkdownLite(text) + '<span class="cursor"></span>';
+          scrollBottom();
+        } else if (ev.type === "citations") {
+          citations = ev.items;
+        } else if (ev.type === "error") {
+          throw new Error(ev.message);
+        }
+      }
+    }
+    botEl.innerHTML = renderMarkdownLite(text);
+    addCopyButton(botEl, text);
+    renderCitations(citations, question);
+    history.push({ role: "bot", text, citations, question });
+    saveHistory();
+  } catch (err) {
+    if (err.name === "AbortError") {
+      text += "\n*(đã dừng)*";
+      botEl.innerHTML = renderMarkdownLite(text);
+      addCopyButton(botEl, text);
+      history.push({ role: "bot", text, citations: [], question });
+      saveHistory();
+    } else {
+      botEl.remove();
+      addMessage("error", "⚠️ Lỗi: " + escapeHtml(String(err.message || err)) +
+        "<br>Kiểm tra backend đang chạy: <code>uvicorn main:app --port 8000</code>");
+    }
+  } finally {
+    aborter = null;
+    setStreamingUI(false);
+    renderSuggestions();
+    questionEl.focus();
+    checkHealth();
+  }
+}
+
+/* ================= Gợi ý ================= */
+function renderSuggestions() {
+  const box = $("suggestions");
+  box.innerHTML = "";
+  for (const s of SUGGESTIONS) {
+    const b = document.createElement("button");
+    b.className = "suggestion";
+    b.textContent = s;
+    b.addEventListener("click", () => ask(s));
+    box.appendChild(b);
+  }
+}
+
+/* ================= Sự kiện ================= */
+sendBtn.addEventListener("click", () => {
+  if (streaming) { aborter && aborter.abort(); return; }
+  ask(questionEl.value);
+});
+questionEl.addEventListener("keydown", (e) => {
+  if (e.key === "Enter" && !streaming) ask(questionEl.value);
+});
+
+/* ================= Khởi tạo ================= */
+restoreHistory();
+renderSuggestions();
+checkHealth();
+loadDocList();
+</script>
+</body>
+</html>
