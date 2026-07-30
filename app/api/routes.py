@@ -13,7 +13,7 @@ from fastapi.responses import FileResponse, StreamingResponse
 from pydantic import BaseModel, Field
 
 from app.core import config
-from app.services import pipeline
+from app.services import pipeline, websearch
 from app.services.store import store
 
 router = APIRouter()
@@ -76,6 +76,28 @@ async def get_document(parent_id: str):
     return doc
 
 
+@router.get("/verify")
+async def verify(parent_id: str):
+    """Kiểm chứng nguồn: tìm điều luật này trên web để người dùng tự đối chiếu.
+
+    Có GOOGLE_API_KEY + GOOGLE_CSE_ID -> kết quả Google Custom Search.
+    Không có -> link tra cứu thủ công (vẫn dùng được).
+    """
+    doc = await store.get_parent(parent_id)
+    if doc is None:
+        raise HTTPException(status_code=404, detail=f"Không tìm thấy văn bản: {parent_id}")
+    return await websearch.verify_document(doc)
+
+
+@router.get("/search")
+async def search(q: str):
+    """Tìm kiếm web tự do (dùng khi người dùng muốn tra thêm)."""
+    q = q.strip()
+    if not q:
+        raise HTTPException(status_code=400, detail="Truy vấn rỗng")
+    return await websearch.search(q)
+
+
 @router.get("/document/{parent_id:path}", include_in_schema=False)
 async def get_document_by_path(parent_id: str):
     """Alias tương thích ngược (chỉ dùng được khi parent_id không chứa '/')."""
@@ -88,4 +110,5 @@ async def health():
         "status": "ok",
         "store_backend": store.backend,
         "llm": "api" if config.LLM_API_KEY else "mock",
+        "web_search": "google" if websearch.is_enabled() else "manual",
     }

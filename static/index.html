@@ -4,6 +4,7 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <title>Trợ lý Pháp luật — Legal RAG</title>
+<link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><text y='.9em' font-size='90'>⚖️</text></svg>">
 <style>
   :root {
     --bg: #f4f6f9;
@@ -149,6 +150,39 @@
   }
   .doc-link { color: var(--primary); text-decoration: none; font-weight: 600; }
   .doc-link:hover { text-decoration: underline; }
+
+  /* ===== Kiểm chứng nguồn (Google Search) ===== */
+  .verify-box { margin-top: 28px; border-top: 2px dashed var(--border); padding-top: 16px; }
+  .verify-head {
+    display: flex; align-items: center; gap: 8px; flex-wrap: wrap;
+    font-size: 13px; font-weight: 700; color: var(--muted);
+    text-transform: uppercase; letter-spacing: .05em; margin-bottom: 4px;
+  }
+  .verify-mode {
+    font-size: 10.5px; font-weight: 700; padding: 2px 8px; border-radius: 20px;
+    text-transform: none; letter-spacing: 0;
+  }
+  .verify-mode.api { background: #dcfce7; color: #15803d; }
+  .verify-mode.manual { background: #e5e7eb; color: #4b5563; }
+  .verify-note { font-size: 12px; color: var(--muted); margin: 6px 0 10px; font-style: italic; }
+  .verify-list { display: flex; flex-direction: column; gap: 10px; }
+  .verify-item {
+    border: 1px solid var(--border); border-radius: 8px; padding: 10px 12px;
+    background: #fff; transition: border-color .15s;
+  }
+  .verify-item:hover { border-color: var(--primary); }
+  .verify-item a { color: var(--primary); font-weight: 600; font-size: 14px; text-decoration: none; }
+  .verify-item a:hover { text-decoration: underline; }
+  .verify-src { font-size: 11.5px; color: #15803d; margin-top: 2px; }
+  .verify-src.other { color: var(--muted); }
+  .verify-snip { font-size: 12.5px; color: var(--text); margin-top: 5px; line-height: 1.55; }
+  .verify-loading { font-size: 13px; color: var(--muted); }
+  #verify-btn {
+    font-size: 12px; padding: 4px 12px; border-radius: 20px; cursor: pointer;
+    border: 1px solid var(--primary); background: #fff; color: var(--primary);
+    font-weight: 600; margin-left: auto;
+  }
+  #verify-btn:hover { background: var(--primary); color: #fff; }
   .doc-article { font-size: 21px; font-weight: 700; color: var(--primary); margin: 6px 0 2px; }
   .doc-meta { font-size: 12.5px; color: var(--muted); margin-bottom: 4px; }
   .doc-hint { font-size: 12px; color: var(--muted); background: #fffbeb; border: 1px solid #fde68a; border-radius: 6px; padding: 6px 10px; margin-top: 8px; }
@@ -348,7 +382,8 @@ async function checkHealth() {
   try {
     const j = await (await fetch("/health")).json();
     $("status-dot").classList.add("ok");
-    $("status-text").textContent = "sẵn sàng · store: " + j.store_backend;
+    $("status-text").textContent =
+      `sẵn sàng · store: ${j.store_backend} · llm: ${j.llm} · search: ${j.web_search}`;
   } catch {
     $("status-dot").classList.remove("ok");
     $("status-text").textContent = "mất kết nối backend";
@@ -431,7 +466,15 @@ async function showDocument(parentId, question) {
       ${canhBao}
       ${hasMark ? '<div class="doc-hint">💡 Các từ khóa trong câu hỏi của bạn được tô sáng bên dưới.</div>' : ""}
       <hr class="doc-divider">
-      <div class="doc-text">${bodyHtml}</div>`;
+      <div class="doc-text">${bodyHtml}</div>
+      <div class="verify-box" id="verify-box">
+        <div class="verify-head">
+          🔎 Kiểm chứng nguồn
+          <button id="verify-btn">Tra cứu trên web</button>
+        </div>
+        <div id="verify-result" class="verify-loading">Nhấn nút để đối chiếu điều luật này với các nguồn trên web.</div>
+      </div>`;
+    $("verify-btn").addEventListener("click", () => runVerify(parentId));
     $("doc-select").value = parentId;
     const firstMark = view.querySelector("mark");
     if (firstMark) firstMark.scrollIntoView({ block: "center" });
@@ -439,6 +482,65 @@ async function showDocument(parentId, question) {
   } catch (err) {
     view.innerHTML = `<div class="doc-placeholder">⚠️ Không tải được văn bản (${escapeHtml(String(err.message || err))})</div>`;
   }
+}
+
+/* ================= Kiểm chứng nguồn (Google Search) ================= */
+const TRUSTED = ["vbpl.vn", "thuvienphapluat.vn", "chinhphu.vn", "moj.gov.vn", "luatvietnam.vn"];
+const verifyCache = new Map();
+
+async function runVerify(parentId) {
+  const box = $("verify-result");
+  const btn = $("verify-btn");
+  if (!box) return;
+
+  if (verifyCache.has(parentId)) {
+    renderVerify(verifyCache.get(parentId));
+    return;
+  }
+
+  box.className = "verify-loading";
+  box.textContent = "Đang tra cứu trên web...";
+  if (btn) btn.disabled = true;
+
+  try {
+    const r = await fetch("/verify?parent_id=" + encodeURIComponent(parentId));
+    if (!r.ok) throw new Error("HTTP " + r.status);
+    const data = await r.json();
+    verifyCache.set(parentId, data);
+    renderVerify(data);
+  } catch (err) {
+    box.className = "verify-loading";
+    box.innerHTML = "⚠️ Không tra cứu được: " + escapeHtml(String(err.message || err));
+  } finally {
+    if (btn) btn.disabled = false;
+  }
+}
+
+function renderVerify(data) {
+  const box = $("verify-result");
+  if (!box) return;
+  box.className = "";
+
+  const modeBadge = data.mode === "api"
+    ? '<span class="verify-mode api">Google Search</span>'
+    : '<span class="verify-mode manual">Link tra cứu</span>';
+
+  const items = (data.items || []).map(it => {
+    const trusted = TRUSTED.includes(it.source);
+    return `
+      <div class="verify-item">
+        <a href="${escapeHtml(it.link)}" target="_blank" rel="noopener">${escapeHtml(it.title)}</a>
+        <div class="verify-src${trusted ? "" : " other"}">${trusted ? "✓ " : ""}${escapeHtml(it.source || "")}</div>
+        ${it.snippet ? `<div class="verify-snip">${escapeHtml(it.snippet)}</div>` : ""}
+      </div>`;
+  }).join("");
+
+  box.innerHTML = `
+    <div style="margin-bottom:8px">${modeBadge}
+      <span style="font-size:12px;color:var(--muted)"> truy vấn: <code>${escapeHtml(data.query || "")}</code></span>
+    </div>
+    ${data.note ? `<div class="verify-note">${escapeHtml(data.note)}</div>` : ""}
+    <div class="verify-list">${items || '<div class="verify-loading">Không có kết quả.</div>'}</div>`;
 }
 
 /* ================= Gửi câu hỏi + SSE ================= */

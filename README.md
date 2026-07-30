@@ -18,8 +18,17 @@ Cấu hình (tùy chọn): copy `.env.example` → `.env` rồi điền.
 | `LLM_API_KEY` | *(rỗng)* | Có key → gọi LLM thật; rỗng hoặc lỗi → mock |
 | `LLM_BASE_URL` | `https://api.groq.com/openai/v1` | Đổi sang `https://api.openai.com/v1` nếu dùng OpenAI |
 | `LLM_MODEL` | `llama-3.3-70b-versatile` | VD: `gpt-4o-mini` |
+| `GOOGLE_API_KEY` | *(rỗng)* | Kiểm chứng nguồn bằng Google Search; rỗng → link tra cứu thủ công |
+| `GOOGLE_CSE_ID` | *(rỗng)* | Search Engine ID của Programmable Search |
 | `MONGO_URI` | `mongodb://localhost:27017` | Không kết nối được → tự parse tại chỗ từ JSON |
 | `TOP_K` | `2` | Số điều luật đưa vào context |
+
+### Bật kiểm chứng nguồn bằng Google (tùy chọn, ~5 phút)
+
+1. `console.cloud.google.com` → bật **Custom Search API** → tạo API key → điền `GOOGLE_API_KEY`.
+2. `programmablesearchengine.google.com` → tạo engine → bật **Search the entire web** → copy Search engine ID → điền `GOOGLE_CSE_ID`.
+
+Miễn phí 100 truy vấn/ngày, có cache 6 giờ phía server. Không cấu hình vẫn dùng được — màn phải hiện link tra cứu thủ công tới vbpl.vn và Thư viện Pháp luật.
 
 ## Cấu trúc
 
@@ -31,6 +40,7 @@ Cấu hình (tùy chọn): copy `.env.example` → `.env` rồi điền.
 │   ├── ingest/parser.py      # ⟵ HỆ 1: parse text thô → Parent Chunks cấp Điều
 │   └── services/
 │       ├── pipeline.py       # ⟵ HỆ 2: retrieve + LLM streaming (đang mock)
+│       ├── websearch.py      # Kiểm chứng nguồn qua Google Custom Search
 │       └── store.py          # Document Store: MongoDB, fallback JSON
 ├── data/raw_documents.json   # Dữ liệu thô đúng format crawl vbpl.vn
 ├── static/index.html         # Frontend split-screen (single-file)
@@ -47,7 +57,9 @@ Cấu hình (tùy chọn): copy `.env.example` → `.env` rồi điền.
 | POST | `/ask` | SSE streaming: token dần + event `citations` |
 | GET | `/document?parent_id=` | Toàn văn 1 Điều luật |
 | GET | `/documents?only_hieu_luc=` | Danh mục Điều luật |
-| GET | `/health` | Trạng thái + store backend + chế độ LLM |
+| GET | `/verify?parent_id=` | Kiểm chứng nguồn qua Google Search |
+| GET | `/search?q=` | Tìm kiếm web tự do |
+| GET | `/health` | Trạng thái + store backend + chế độ LLM + chế độ search |
 | GET | `/docs` | Swagger UI (FastAPI tự sinh) |
 
 ⚠️ `/document` dùng **query param** vì `parent_id` chứa dấu `/` (số hiệu dạng `45/2019/QH14`).
@@ -87,7 +99,7 @@ async def stream_answer(question, citations)                # Ollama Qwen3 strea
 ## Test
 
 ```bash
-pytest              # 21 test: parser (11) + API (10)
+pytest              # 30 test: parser (11) + API (10) + websearch (9)
 ```
 
 Test luôn chạy ở chế độ mock (xem `tests/conftest.py`), không phụ thuộc mạng hay API key.

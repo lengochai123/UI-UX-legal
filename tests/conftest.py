@@ -6,6 +6,8 @@ Muốn test luồng LLM thật thì chạy riêng, không đưa vào bộ test t
 import os
 
 os.environ["LLM_API_KEY"] = ""      # phải set TRƯỚC khi import app.core.config
+os.environ["GOOGLE_API_KEY"] = ""   # không gọi Google thật khi test
+os.environ["GOOGLE_CSE_ID"] = ""
 os.environ["MONGO_TIMEOUT_MS"] = "300"
 os.environ["MOCK_TOKEN_DELAY"] = "0"   # bỏ độ trễ giả lập -> test chạy nhanh
 
